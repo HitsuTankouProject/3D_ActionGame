@@ -168,12 +168,11 @@ public abstract class Actor : NetworkBehaviour, IDamageable
 
     #region GotHitReaction
 
-    protected enum GotHitReactionType { None, GotHit, GotHitAndFly, }
+    [Networked] protected bool canGotHitReaction { get; set; } = true;
 
     protected readonly int gotHitTriggerHash = Animator.StringToHash("GotHitTrigger");
     protected virtual void GotHit()
     {
-        canReduceHp = false;
         SetActorAnimatorTrigger(gotHitTriggerHash);
 
     }
@@ -181,34 +180,26 @@ public abstract class Actor : NetworkBehaviour, IDamageable
     protected readonly int gotHitAndFlyTriggerHash = Animator.StringToHash("GotHitAndFlyTrigger");
     protected virtual void GotHitAndFly()
     {
-        canReduceHp = false;
         SetActorAnimatorTrigger(gotHitAndFlyTriggerHash);
     }
 
-    protected GotHitReactionType GetGotHitReactionType(int roiseReduce)
+    protected virtual bool IsDoGotHitReaction(int roiseReduce, out bool isCritical)
     {
-        networkPoise -= roiseReduce;
+        isCritical = false;
+        if(!canGotHitReaction) return false;
 
-        if (networkPoise <= 0)
+        networkPoise -= roiseReduce;
+        networkPoise = Mathf.Max(networkPoise, 0);
+
+        if(networkPoise <= 0) 
         {
-            networkPoise = 0;
-            return GotHitReactionType.GotHitAndFly;
+            isCritical = true;
+            return true;
         }
 
         bool haveGotReaction = (maxPoise * poiseResistance) <= roiseReduce;
-        if (haveGotReaction) return GotHitReactionType.GotHit;
-        else return GotHitReactionType.None;
+        return haveGotReaction;
 
-    }
-    protected virtual void GotHitReaction(GotHitReactionType gotHitReactionType)
-    {
-        switch(gotHitReactionType)
-        { 
-            case GotHitReactionType.None:                           return;
-            case GotHitReactionType.GotHit:         GotHit();       return;
-            case GotHitReactionType.GotHitAndFly:   GotHitAndFly(); return;
-            default:                                                return;
-        }
     }
 
     #endregion
@@ -266,7 +257,9 @@ public abstract class Actor : NetworkBehaviour, IDamageable
 
     protected virtual void HpReducation(int damage)
     {
+
         if (!Object.HasStateAuthority || nowHp == 0) return;
+
         nowHp = Mathf.Max((nowHp - damage), 0);
         if (nowHp == 0) Death();
 
@@ -280,13 +273,17 @@ public abstract class Actor : NetworkBehaviour, IDamageable
     {
         if (!Object.HasStateAuthority || !canReduceHp) return;
 
-        GotHitReactionType gotHitReactionType = GetGotHitReactionType(poiseReduce);
-        bool isCritical = gotHitReactionType != GotHitReactionType.GotHitAndFly;
+        bool isDoReaction = IsDoGotHitReaction(poiseReduce, out bool isCritical);
 
         int finalDamage = GotHitHpLost(damage, isCritical);
         if (finalDamage <= 0) return;
         HpReducation(finalDamage);
-        GotHitReaction(gotHitReactionType);
+        if (isDoReaction)
+        {
+            if (isCritical) GotHitAndFly();
+            else GotHit();
+
+        }
     }
 
     /// <summary>
