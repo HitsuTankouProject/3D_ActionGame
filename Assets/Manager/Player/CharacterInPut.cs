@@ -12,7 +12,7 @@ public static class CharacterInPut
     public static bool TryNormalAttack(this ICharacterInPut iCharacterInPut)
     {
         if (!InputManager.IsNormalAttackKeyDown()) return false;
-        iCharacterInPut.character.Attack();
+        iCharacterInPut.character.NormalAttack();
         return true;
     }
     public static bool TryPassiveSkill(this ICharacterInPut iCharacterInPut)

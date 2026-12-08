@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 97bef7b252dd3c140baedb808655989b, type: 3}
+  m_Name: DullahanBasicData
+  m_EditorClassIdentifier: Assembly-CSharp::MonsterBaseData
+  actorMoveSpeed: 4
+  actorTrackDistance: 6.732
+  actorBasicHp: 1694
+  actorBasicAtk: 670
+  actorBasicDef: 749
+  actorMinDefScale: 0.119
+  actorMaxPoise: 131
+  actorPoiseResistance: 0.069
+  actorPoiseRecoveryPerSecond: 28
+  allLevelScalePairs:
+  - level: 17
+    scale: 1.096
+  - level: 27
+    scale: 1.281
+  - level: 43
+    scale: 1.552
+  - level: 63
+    scale: 1.794
+  patrolTrackDeltaTime: 1
+  patrolCharacterSearchTime: 0.5
+  maxPatrolCharacterSearchTime: 1
+  lostTrackingWaitSeconds: 0.1
+  actionThinkingSeconds: 0.1
+  maxNormalAttackDistance: 3.56
+  minNormalAttackDistance: 1.58
+  normalAttackWeight: 34.5
+  allNormalAttackDetails:
+  - monsterBattleActionType: 0
+    battleActionDistance: 1.58
+    battleActionWeight: 26.5
+    canBattleActionUse: 1
+  - monsterBattleActionType: 0
+    battleActionDistance: 2.61
+    battleActionWeight: 22.9
+    canBattleActionUse: 1
+  - monsterBattleActionType: 0
+    battleActionDistance: 3.56
+    battleActionWeight: 34.5
+    canBattleActionUse: 1
+  skillAttackDistance: 6.12
+  skillAttackWeight: 30.3
+  skillAttackDetail:
+    monsterBattleActionType: 0
+    battleActionDistance: 6.12
+    battleActionWeight: 1
+    canBattleActionUse: 1
+  dodgeWeight: 23.4
+  thinkWeight: 12.1

@@ -1,37 +1,53 @@
 ﻿using UnityEngine;
 using static UnityEngine.GraphicsBuffer;
 
-public class Shield : Weapon, IDefend
+public class Shield : Weapon, IDamageable, IWeaponStatusType<ShieldBaseData>
 {
     public override WeaponType weaponType => WeaponType.Shield;
+    [SerializeField] private ShieldBaseData shieldBaseData;
 
-
-    public float GetDefendScale()
+    public override void WeaponInit(Actor master, WeaponStatus status)
     {
-        float defScale = 1 + (isFirstReaction ? weaponStatus.defBuffIndex : weaponStatus.defBuffIndex / 3);
-        return weaponUser.nowDefScale * defScale;
+        if (!((IWeaponStatusType<ShieldBaseData>)this).IsWeaponStatusApprove(status, out ShieldBaseData weaponData))
+            return;
+
+        base.WeaponInit(master, status);
+
+        shieldBaseData = weaponData;
+        weaponRenderer.material = shieldBaseData.weaponMaterial;
     }
 
-    public void DoDefend()
+    public int GetReducedDamage(int damage)
     {
-        OpenTheBox();
+        int result = 0;
+        float reduceScale = isFirstReaction ? 1.0f : 0.7f;
+        float reduceDamage = damage * shieldBaseData.damageReductionRate;
+        reduceDamage *= reduceScale;
+
+        result = Mathf.FloorToInt(reduceDamage);
+        result = result < shieldBaseData.maxDamageReduction ? result : shieldBaseData.maxDamageReduction;
+
+        return result;
     }
 
-    public void EndDefend()
+    public int GetReducedPoise(int poiseReduce)
     {
-        weaponUser.ReturnToMinDefScale();
-        CloseTheBox();
+        int result = 0;
+
+        float reducedPoise = poiseReduce * shieldBaseData.poiseReductionRate;
+        result = Mathf.FloorToInt(poiseReduce - reducedPoise);
+        result = result < 0 ? 0 : result;
+        return result;
     }
 
-    public override void WeaponReaction(Collider other)
+
+    public void TakeDamage(int damage, int poiseReduce)
     {
-        if (!other.gameObject.TryGetComponent<Weapon>(out Weapon attackingWeapon)
-            || attackingWeapon.weaponUser == weaponUser) return;
-
-        if (!attackingWeapon.TryGetComponent<IAttack>(out _)) return;
-
-        weaponUser.ChangeDefScale(GetDefendScale());
         isFirstReaction = false;
+        int reduceDamage = GetReducedDamage(damage);
+        int reducedPoise = GetReducedPoise(poiseReduce);
+
+        weaponUser.TakeDamage(damage, poiseReduce);
     }
 
 }

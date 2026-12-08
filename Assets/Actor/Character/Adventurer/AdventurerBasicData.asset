@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 402b6fee58c1a3a44b72f8c43ed6b630, type: 3}
+  m_Name: AdventurerBasicData
+  m_EditorClassIdentifier: Assembly-CSharp::CharacterBaseData
+  actorMoveSpeed: 4.63
+  actorTrackDistance: 1
+  actorBasicHp: 1000
+  actorBasicAtk: 300
+  actorBasicDef: 100
+  actorMinDefScale: 0.3
+  actorMaxPoise: 1
+  actorPoiseResistance: 0
+  actorPoiseRecoveryPerSecond: 0
+  allLevelScalePairs:
+  - level: 0
+    scale: 0
+  - level: 20
+    scale: 1.1
+  - level: 50
+    scale: 1.7
+  - level: 75
+    scale: 2
+  - level: 99
+    scale: 2.3
+  colorLevelTexturePairs:
+  - fullHpScale: 0.75
+    lostColorLevelTexture: {fileID: 0}
+  - fullHpScale: 0.5
+    lostColorLevelTexture: {fileID: 0}
+  - fullHpScale: 0.25
+    lostColorLevelTexture: {fileID: 0}

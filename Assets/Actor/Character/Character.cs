@@ -14,8 +14,14 @@ using UnityEngine;
 [System.Serializable] public enum CharacterType { Adventurer = 1, Magician, Thief, Warrior }
 
 /// <summary>キャラクターが現在行っているアクションを表します。</summary>
-public enum PlayerStage { Idle, Run, Attack, PassiveSkill, ActiveSkill, UltSkill, Hit, Death }
+//public enum PlayerStage { Idle, Run, Attack, PassiveSkill, ActiveSkill, UltSkill, Hit, Death }
 
+/// <summary>キャラクターが現在行っているアクションを表します。</summary>
+public enum CharacterState { NonBattle, Battling, Death }
+public enum CharacterAction { Idle, Move, NormalAttack, ActiveSkill, PassiveSkill, Ult, GotHit }
+
+
+[RequireComponent(typeof(NetworkMecanimAnimator))]
 /// <summary>
 /// プレイヤーキャラクターに共通する
 /// 1. ステータス、
@@ -25,12 +31,13 @@ public enum PlayerStage { Idle, Run, Attack, PassiveSkill, ActiveSkill, UltSkill
 /// </summary>
 public abstract class Character : Actor, IColorDamageable
 {
-    [Header("Character Basic")]
     /// <summary>
-    /// キャラクターのメッシュに使用する、メインボディ以外のパーツ。
+    /// キャラクターの職業を取得する。
     /// </summary>
-    public MeshRenderer[] othersBodyMeshParts;
+    public abstract CharacterType characterType { get; }
+    [Header("Character Basic")]
 
+    public CharacterBaseData characterBaseData;
     /// <summary>
     /// ネットワーク上でAnimatorのTriggerを同期するために使用する。
     /// </summary>
@@ -39,62 +46,106 @@ public abstract class Character : Actor, IColorDamageable
     /// キャラクターの移動処理に使用するCharacterController。
     /// </summary>
     [SerializeField] protected CharacterController characterController;
-    /// <summary>
-    /// キャラクターの職業を取得する。
-    /// </summary>
-    public abstract CharacterType characterType { get; }
-    /// <summary>
-    /// 現在の色レベルを適用するために必要なマテリアル数を取得する。
-    /// メインボディ1個と、その他のボディパーツ数の合計。
-    /// </summary>
-    private int requiredMaterialCountPerLevel => (othersBodyMeshParts?.Length ?? 0) + 1;
 
-    [Header("Character Stage")]
+    protected Material bodyMaterial => actorBodyMesh.material;
+    protected void ChangeCoverTexture(Texture2D texture2D) => bodyMaterial.SetTexture("Cover", texture2D);
+
+    protected override void AllStatusInit()
+    {
+        maxHp = characterBaseData.actorBasicHp;
+        networkMaxHp = maxHp;
+        nowHp = networkMaxHp;
+
+        defIndex = characterBaseData.actorBasicDef;
+        nowDefScale = characterBaseData.actorMinDefScale;
+
+        networkPoise = maxPoise;
+
+    }
+
+
+    #region LifeCycle
+
+    #region Recover
+
+    /// <summary> 現在の色喪失レベルから、回復可能な最大HPを計算します。 </summary>
+    /// <returns>現在回復できるHPの上限。</returns>
+    private int CanRecoverMaxHp()
+    {
+        if (!characterBaseData.TryGetMaxHpScale(colorSystem.lostColorLevel,out float maxHpScale)) return maxHp;
+        return Mathf.RoundToInt(maxHp * maxHpScale);
+    }
+
+    /// <summary> 色喪失レベルに応じて、HPバーの回復可能範囲を更新します。 </summary>
+    protected void RecoverMaxHpBarChange()
+    {
+        if (!characterBaseData.TryGetMaxHpScale(colorSystem.lostColorLevel, out float maxHpScale)) return;
+        healthBar.ChangeBackBar(maxHpScale).Forget();
+
+    }
+
+
+    /// <summary> 回復可能な最大HPを超えない範囲でHPを回復します。 </summary>
+    /// <param name="recoverAmount">回復するHP量。</param>
+    public virtual void Recover(int recoverAmount)
+    {
+        if (!Object.HasStateAuthority) return;
+        int canRecoverMaxHp = CanRecoverMaxHp();
+        nowHp = Mathf.Min((nowHp + recoverAmount), canRecoverMaxHp);
+    }
+
+
+    /// <summary>
+    /// 色喪失レベルを1段階回復し、
+    /// 更新後の回復可能上限までHPを回復します。
+    /// マップ上に設置された回復設備から呼び出すことを想定しています。
+    /// </summary>
+    public void PurifyRecover()
+    {
+        int nextLostLevel = Mathf.Max(colorSystem.lostColorLevel - 1, 0);
+        colorSystem.ColorCharge(0, nextLostLevel);
+        Recover(maxHp);
+    }
+
+    #endregion
+
+    #region Poise
+
+    protected override int maxPoise => characterBaseData.actorMaxPoise;
+    protected override float poiseResistance => characterBaseData.actorPoiseResistance;
+    protected override float poiseRecoveryPerSecond => characterBaseData.actorPoiseRecoveryPerSecond;
+
+
+    #endregion
+
+    /// <summary>
+    /// キャラクターの死亡処理を行い、
+    /// 死亡アニメーションを再生してInGameの管理対象から解除する。
+    /// </summary>
+    protected override void Death()
+    {
+        base.Death();
+        characterState = CharacterState.Death;
+        _inGame.UnregisterCharacter(this);
+    }
+    #endregion
+
+    #region Character State And Action
+
+    [Header("Character State")]
     /// <summary>キャラクターの現在の行動状態を表します。</summary>
-    public PlayerStage stage;
-    /// <summary>
-    /// 現在の追跡対象を解除する。
-    /// </summary>
-    protected override void StopTracking()
-    {
-        base.StopTracking();
-       // _inGame.playerCameraFollow.ToggleAlwaysBehindCharacter();
+    //public PlayerStage stage;
 
-    }
-    /// <summary>
-    /// 追跡可能距離内に存在するモンスターを検索し、
-    /// 最初に見つかった追跡可能なモンスターを追跡対象に設定する。
-    /// </summary>
-    /// <returns>追跡対象を取得できた場合はtrue。</returns>
-    protected override bool TryTrackActor()
-    {
-        if (_inGame.allMonsters == null || _inGame.allMonsters.Count == 0) return false;
+    [SerializeField] protected CharacterState characterState = CharacterState.NonBattle;
+    public CharacterAction characterAction { get; protected set; } = CharacterAction.Idle;
 
-        foreach (Monster monster in _inGame.allMonsters)
-        {
-            // 存在しないモンスター、または追跡不可能なモンスターは除外する。
-            if (monster == null || !monster.canBeTrack) continue;
-            // 追跡可能距離より遠いモンスターは対象外とする。
-            if (Vector3.Distance(monster.transform.position, transform.position) > trackDistance) continue;
-
-            trackingActor = monster;
-            Turn(trackingActorPosition);
-            //_inGame.playerCameraFollow.TurnCameraToCharacterBack();
-
-            return true;
-
-        }
-
-        return false;
-
-    }
+    #region CommandWatcher
 
     // 現在実行中のアクションをキャンセルするために使用するToken。
     private CancellationTokenSource actionToken;
     /// <summary>次のコマンドを待機する時間を取得します。</summary>
     /// 連続入力のエラーを防ぐため
     private float _commandTime => GameManager.commandTime;
-
 
     /// <summary>
     /// 次のコマンドを実行できる状態が一定時間続いた場合、自動的に待機状態へ戻します。
@@ -145,328 +196,31 @@ public abstract class Character : Actor, IColorDamageable
         AutoTurnToIdle(actionToken.Token).Forget();
     }
 
-    #region Animation
-    // Animator に設定されているパラメーター名。
-    private const string passiveSkillTrigger = "PassiveSkill";
-    private static readonly int passiveSkillTriggerHash = Animator.StringToHash(passiveSkillTrigger);
-
-    private const string ultSkillTrigger = "UltSkill";
-    private static readonly int ultSkillTriggerHash = Animator.StringToHash(ultSkillTrigger);
-
-    /// <summary>
-    /// NetworkMecanimAnimatorを使用して、
-    /// ネットワーク上でAnimatorのTriggerを再生する。
-    /// </summary>
-    /// <param name="triggerHash">再生するAnimator TriggerのHash値。</param>
-    private void SetNetworkTrigger(int triggerHash)
-    {
-        if (!Object.HasStateAuthority) return;
-
-        if (networkAnimator == null)
-        {
-            Debug.LogError("NetworkMecanimAnimator is not assigned.", this);
-            return;
-        }
-
-        networkAnimator.SetTrigger(triggerHash);
-    }
-
-
-    #region Attack
-    [Header("Attack")]
-    /// <summary>
-    /// 通常攻撃のコンボを最初へ戻すまでの時間。
-    /// </summary>
-    [SerializeField] private float attackReturnToFirstAttackTime = 0.5f;
-    /// <summary>
-    /// 次に再生する通常攻撃アニメーションのIndex。
-    /// </summary>
-    private int currentAttackIndex = 0;
-    /// <summary>
-    /// 通常攻撃のコンボ継続時間を管理するタイマー。
-    /// </summary>
-    [Networked] private TickTimer normalAttackReturnTimer { get; set; }
-    /// <summary>
-    /// 通常攻撃のコンボ継続タイマーが動作中か確認する。
-    /// </summary>
-    /// <returns>タイマーが動作中の場合はtrue。</returns>
-    private bool IsNormalAttackReturnTimerCounting() 
-        => normalAttackReturnTimer.IsRunning && !normalAttackReturnTimer.Expired(Runner);
-
-    /// <summary>
-    /// 通常攻撃のコンボ継続タイマーを開始する。
-    /// </summary>
-    private void SetAttackReturnTimer() 
-        => normalAttackReturnTimer = TickTimer.CreateFromSeconds(Runner, attackReturnToFirstAttackTime);
-
     #endregion
 
-    /// <summary>
-    /// 登録されている通常攻撃アニメーションを順番に再生する。
-    /// 一定時間以内に次の攻撃を行わなかった場合は、
-    /// 最初の攻撃アニメーションへ戻る。
-    /// </summary>
-    protected virtual void Animation_Attack()
+    protected override void ResetAllAnimatorHashAndIndex()
     {
-        if (!Object.HasStateAuthority) return;
-        if (allNormalAttackHashes.Length == 0) return;
-        // コンボ継続時間を超えている場合は、
-        // 最初の通常攻撃へ戻す。
-        if (!IsNormalAttackReturnTimerCounting()) currentAttackIndex = 0;
-        // 前回設定された攻撃トリガーを解除する。
-        ReSetAllTheAttackTrigger();
-        // 現在の通常攻撃アニメーションを再生する。
-        SetNetworkTrigger(allNormalAttackHashes[currentAttackIndex]);
+        base.ResetAllAnimatorHashAndIndex();
+        actorAnimator.ResetTrigger(passiveSkillTriggerHash);
+        actorAnimator.ResetTrigger(ultTriggerHash);
 
-        // 次の通常攻撃Indexへ進める。
-        // 最後まで進んだ場合は0へ戻る。
-        currentAttackIndex = (currentAttackIndex + 1) % allNormalAttackHashes.Length;
-        // コンボ継続時間を更新する。
-        SetAttackReturnTimer();
-    }
-
-
-
-    /// <summary> 走行アニメーションを開始します。 </summary>
-    protected void Animation_Run()
-    {
-        if (!Object.HasStateAuthority) return;
-
-        if (!actorAnimator.GetBool(runBool)) actorAnimator.SetBool(runBool, true);
-    }
-
-    /// <summary>　操作できる状態なのかを判定します。</summary>
-    /// <returns>　被弾中または死亡中ではない場合は <see langword="true"/>。</returns>
-    protected bool IsAllowCommand() => stage != PlayerStage.Hit && stage != PlayerStage.Death;
-
-    /// <summary>
-    /// 次のコマンドの受付を許可します。
-    /// Animation Eventからの呼び出しを想定しています。
-    /// </summary>
-    public override void CanDoNextCommand()
-    {
-        if (!Object.HasStateAuthority) return;
-        base.CanDoNextCommand();
-    }
-    /// <summary>　現在のアニメーションをキャンセルします。　</summary>
-    public void CancelCommand()
-    {
-        if (!Object.HasStateAuthority) return;
-        SetNetworkTrigger(cancelTriggerHash);
-    }
-
-
-    /// <summary>
-    /// 指定したプレイヤー状態に対応するアニメーションを再生します。
-    /// </summary>
-    /// <param name="playerStage">再生するアニメーションに対応するプレイヤー状態。</param>
-    private void PlayAnimation(PlayerStage playerStage)
-    {
-        switch (playerStage)
-        {
-            case PlayerStage.Run: Animation_Run(); break;
-            case PlayerStage.Attack: Animation_Attack(); break;
-            case PlayerStage.PassiveSkill: SetNetworkTrigger(passiveSkillTriggerHash); break;
-            case PlayerStage.ActiveSkill: SetNetworkTrigger(activeSkillTriggerHash); break;
-            case PlayerStage.UltSkill: SetNetworkTrigger(ultSkillTriggerHash); break;
-            default: break;
-        }
-    }
-
-    /// <summary>
-    /// コマンドを実行可能な場合、指定された状態へ変更して
-    /// 対応するアニメーションを再生します。
-    /// </summary>
-    /// <param name="playerStage">変更先のプレイヤー状態。</param>
-    private void RequestChangeStage(PlayerStage playerStage)
-    {
-        // 被弾中、死亡中、または前のコマンドの実行中は変更しない。
-        if (!Object.HasStateAuthority || !IsAllowCommand() || !canDoNextCommand) return;
-
-        // 新しいコマンドが完了するまで、次のコマンドを禁止する。
-        canDoNextCommand = false;
-        // 異なる状態へ移行する場合、以前のアニメーション設定を解除する。
-        if (playerStage != stage) ReturnIdle();
-        stage = playerStage;
-
-        PlayAnimation(playerStage);
-        WaitTheNextAction();
     }
 
     /// <summary>
     /// キャラクターを待機状態へ変更し、
     /// 現在設定されているアニメーションパラメーターを解除します。
     /// </summary>
-    public virtual void ReturnIdle()
+    protected virtual void ReturnIdle()
     {
-        if (Object == null || !Object.IsValid) return;
-        if (!Object.HasStateAuthority) return;
-        if (actorAnimator == null) return;
-
-
-        stage = PlayerStage.Idle;
-
-        // 走行アニメーションを停止する。
-        actorAnimator.SetBool(runBool, false);
-
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        characterAction = CharacterAction.Idle;
         // 実行中または予約されているアニメーショントリガーを解除する。
-        ReSetAllTheAttackTrigger();
-        actorAnimator.ResetTrigger(passiveSkillTriggerHash);
-        actorAnimator.ResetTrigger(activeSkillTriggerHash);
-        actorAnimator.ResetTrigger(ultSkillTriggerHash);
+        ResetAllAnimatorHashAndIndex();
+        AllowHpReduce();
 
     }
 
-    #endregion
-
-    #region HP
-
-    /// <summary>
-    /// 色喪失レベルごとの回復可能な最大HP倍率。
-    /// 色喪失レベルが高くなるほど、回復可能な最大HPが減少します。
-    /// </summary>
-    // 色喪失レベル：  0      1      2      3
-    // 最大HP倍率：    1.00   0.75   0.50   0.25
-    private readonly float[] recoverMaxHpScale = { 1.0f, 0.75f, 0.5f, 0.25f };
-
-    /// <summary>
-    /// 色喪失レベルが定義された範囲外かを判定します。
-    /// </summary>
-    /// <returns>
-    /// 範囲外の場合はエラーログ出ます <see langword="true"/>。
-    /// </returns>
-    private bool IsLostColorLevelOverRange()
-    {
-        bool result = colorSystem.lostColorLevel < 0 || colorSystem.lostColorLevel > recoverMaxHpScale.Length - 1;
-        if (result) Debug.LogError($"Lost Color Level no in Range [ 0 to {recoverMaxHpScale.Length - 1}  ]");
-        return result;
-    }
-    /// <summary> 現在の色喪失レベルから、回復可能な最大HPを計算します。 </summary>
-    /// <returns>現在回復できるHPの上限。</returns>
-    private int CanRecoverMaxHp()
-    {
-        if (IsLostColorLevelOverRange()) return maxHp;
-        return Mathf.RoundToInt(maxHp * recoverMaxHpScale[colorSystem.lostColorLevel]);
-    }
-
-    /// <summary> 色喪失レベルに応じて、HPバーの回復可能範囲を更新します。 </summary>
-    protected void RecoverMaxHpBarChange()
-    {
-        if (IsLostColorLevelOverRange()) return;
-        healthBar.ChangeBackBar(recoverMaxHpScale[colorSystem.lostColorLevel]).Forget();
-
-    }
-    /// <summary>
-    /// キャラクターへダメージを適用する。
-    /// HPが残っている場合は被ダメージアニメーションを再生する。
-    /// </summary>
-    /// <param name="damage">適用するダメージ量。</param>
-    protected override void GotHit(int damage)
-    {
-        base.GotHit(damage);
-        if(nowHp > 0) SetNetworkTrigger(gotHitTriggerHash);
-
-    }
-    /// <summary>
-    /// キャラクターの死亡処理を行い、
-    /// 死亡アニメーションを再生してInGameの管理対象から解除する。
-    /// </summary>
-    protected override void Death()
-    {
-        base.Death();
-        stage = PlayerStage.Death;
-        SetNetworkTrigger(deathTriggerHash);
-        _inGame.UnregisterCharacter(this);
-    }
-
-    /// <summary> 回復可能な最大HPを超えない範囲でHPを回復します。 </summary>
-    /// <param name="recoverAmount">回復するHP量。</param>
-    public virtual void Recover(int recoverAmount)
-    {
-        if (!Object.HasStateAuthority) return;
-        nowHp = Mathf.Min((nowHp + recoverAmount), CanRecoverMaxHp());
-    }
-
-    /// <summary>
-    /// 色喪失レベルを1段階回復し、
-    /// 更新後の回復可能上限までHPを回復します。
-    /// マップ上に設置された回復設備から呼び出すことを想定しています。
-    /// </summary>
-    public void PurifyRecover()
-    {
-        int nextLostLevel = Mathf.Max(colorSystem.lostColorLevel - 1, 0);
-        colorSystem.ColorCharge(0, nextLostLevel);
-        Recover(maxHp);
-    }
-
-
-
-    #endregion
-
-    #region ActionProcess
-    /// <summary>
-    /// 指定された地点の方向を向き、通常攻撃を実行します。
-    /// </summary>
-    /// <param name="targetPosition">攻撃する方向を決める目標地点。</param>
-    public virtual void Attack()
-    {
-        if (!IsAllowCommand()) return;
-
-        Turn(trackingActorPosition);
-        RequestChangeStage(PlayerStage.Attack);
-    }
-    /// <summary>
-    /// 指定された地点の方向を向き、パッシブスキルを実行します。
-    /// </summary>
-    /// <param name="targetPosition">スキルを使用する方向を決める目標地点。</param>
-    public virtual void PassiveSkill()
-    {
-        if (!IsAllowCommand()) return;
-        Turn(trackingActorPosition);
-        RequestChangeStage(PlayerStage.PassiveSkill);
-    }
-
-    /// <summary>
-    /// アクティブスキルの発動に必要な色チャージ量を取得します。
-    /// 派生クラスで職業ごとの消費量を定義します。
-    /// </summary>
-    public abstract uint activeSkillCost { get; }
-
-    /// <summary>
-    /// 色チャージを消費し、追跡中のモンスターへ向かって
-    /// アクティブスキルを実行します。
-    /// 追跡対象が存在しない場合は、キャラクターの正面へ発動します。
-    /// </summary>
-    public virtual void ActiveSkill()
-    {
-        // 被弾中、死亡中、または別のコマンドを実行中の場合は発動しない。
-        // この場合、色チャージも消費しない。
-        if (!IsAllowCommand() || !canDoNextCommand) return;
-
-        // 必要な色チャージを消費できない場合は発動しない。
-        if (!TryReduceColor(activeSkillCost)) return;
-
-        // 追跡中のモンスター、またはキャラクターの正面を向く。
-        Turn(trackingActorPosition);
-        // アクティブスキルの状態へ変更し、アニメーションを再生する。
-        RequestChangeStage(PlayerStage.ActiveSkill);
-
-    }
-    /// <summary>
-    /// FixedUpdateNetworkで使用する移動入力。
-    /// </summary>
-    private Vector3 moveInput;
-    /// <summary>
-    /// キャラクターの移動入力を設定する。
-    /// </summary>
-    /// <param name="direction">移動方向。</param>
-    public void SetMoveInput(Vector3 direction)
-    {
-        if (!Object.HasStateAuthority || !IsAllowCommand()) return;
-
-        moveInput = direction;
-    }
-
+    #region Turn
     /// <summary>
     /// 指定された方向へキャラクターを回転させる。
     /// Y軸方向の値は回転計算から除外する。
@@ -479,15 +233,41 @@ public abstract class Character : Actor, IColorDamageable
         // 方向ベクトルがほぼ0の場合は回転しない。
         if (faceTo.sqrMagnitude < 0.0001f) return;
 
-        Quaternion targetRotation = Quaternion.LookRotation(faceTo, Vector3.up);
-        transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, turnSpeed * Runner.DeltaTime);
+        transform.rotation = Quaternion.LookRotation(faceTo, Vector3.up);
+
 
     }
 
+    #endregion
+
+    #region Move
+    public override float moveSpeedIndex => characterBaseData.actorMoveSpeed;
     private const float gravity = -9.81f;
     private const float groundedVelocity = -2f;
 
     private float verticalVelocity;
+
+    protected override bool IsAllowMove()
+    {
+        return Object.HasStateAuthority
+                && characterState != CharacterState.Death
+                && (characterAction == CharacterAction.Idle || characterAction == CharacterAction.Move);
+
+    }
+    /// <summary>
+    /// FixedUpdateNetworkで使用する移動入力。
+    /// </summary>
+    private Vector3 moveInput;
+
+    /// <summary>
+    /// キャラクターの移動入力を設定する。
+    /// </summary>
+    /// <param name="direction">移動方向。</param>
+    public void SetMoveInput(Vector3 direction)
+    {
+        if (!Object.HasStateAuthority) return;
+        moveInput = direction;
+    }
 
     /// <summary>
     /// 指定された方向へキャラクターを移動する。
@@ -496,19 +276,17 @@ public abstract class Character : Actor, IColorDamageable
     /// <param name="moveDirection">キャラクターの移動方向。</param>
     public override void Move(Vector3 moveDirection)
     {
-        if (!Object.HasStateAuthority) return;
-
         if (moveDirection == Vector3.zero)
         {
             // 移動入力がない場合は走行状態を解除する。
-            actorAnimator.SetBool(runBool, false);
-
-            CanDoNextCommand();
+            actorAnimator.SetBool(isMoveBoolHash, false);
             return;
         }
 
-        // 次のコマンドを実行可能な場合はRun状態へ変更する。
-        if (canDoNextCommand) RequestChangeStage(PlayerStage.Run);
+        if (!IsAllowMove()) return;
+
+
+
         // Y軸方向の入力は移動に使用しない。
         moveDirection.y = 0.0f;
 
@@ -520,10 +298,185 @@ public abstract class Character : Actor, IColorDamageable
         if (characterController.isGrounded && verticalVelocity < 0f) verticalVelocity = groundedVelocity;
         verticalVelocity += gravity * deltaTime;
         // 水平方向と落下速度を合成する。
-        Vector3 velocity = moveDirection * actorStatus.actorBasicStatus.actorMoveSpeed;
+        Vector3 velocity = moveDirection * moveSpeedIndex;
         velocity.y = verticalVelocity;
 
+        if (!actorAnimator.GetBool(isMoveBoolHash)) SetActorAnimatorBool(isMoveBoolHash, true);
         characterController.Move(velocity * deltaTime);
+    }
+
+    #endregion
+
+    #region Tracking
+    protected override float trackDistance => characterBaseData.actorTrackDistance; 
+
+    private readonly int changeStateTriggerHash = Animator.StringToHash("ChangeStateTrigger");
+    private readonly string isBattleHash = "IsBattle";
+
+    protected virtual void ChangeStateToBattling()
+    {
+        ReturnIdle();
+        SetActorAnimatorBool(isBattleHash, true);
+        SetActorAnimatorTrigger(changeStateTriggerHash);
+        
+    }
+
+    protected virtual void ChangeStateToNonBattle()
+    {
+        ReturnIdle();
+        SetActorAnimatorBool(isBattleHash, false);
+        SetActorAnimatorTrigger(changeStateTriggerHash);
+        
+    }
+
+
+    public override bool TryTrackActor()
+    {
+        if (_inGame.allMonsters == null || _inGame.allMonsters.Count == 0) return false;
+
+        foreach (Monster monster in _inGame.allMonsters)
+        {
+            // 存在しないモンスター、または追跡不可能なモンスターは除外する。
+            if (monster == null || !monster.canBeTrack) continue;
+            // 追跡可能距離より遠いモンスターは対象外とする。
+            if (Vector3.Distance(monster.transform.position, transform.position) > trackDistance) continue;
+
+            trackingActor = monster;
+            Turn(trackingActorPosition);
+            return true;
+
+        }
+
+        return false;
+    }
+
+    protected readonly float searchTimeLimit = 0.5f;
+    protected float searchTimer = 0.0f;
+
+    protected virtual void SearchingMonster(float runnerDeltaTime)
+    {
+        searchTimer += runnerDeltaTime;
+        if (searchTimer < searchTimeLimit) return;
+        searchTimer = 0;
+
+        if (TryTrackActor()) ChangeStateToBattling();
+    }
+
+
+    protected readonly float lostTrackTimeLimit = 1.0f;
+    protected float lostTrackTimer = 0.0f;
+
+    protected virtual void TrackingMonster(float runnerDeltaTime)
+    {
+        if(!IsLostTrack())
+        {
+            lostTrackTimer = 0.0f;
+            return;
+        }
+        else lostTrackTimer += runnerDeltaTime;
+
+        if (lostTrackTimer > lostTrackTimeLimit) ChangeStateToNonBattle();
+    }
+
+
+
+    protected virtual void UpdateTracking(float runnerDeltaTime)
+    {
+        if (characterState == CharacterState.Death) return;
+        else if (characterState == CharacterState.NonBattle) SearchingMonster(runnerDeltaTime);
+        else if (characterState == CharacterState.Battling) TrackingMonster(runnerDeltaTime);
+    }
+
+
+
+
+    #endregion
+
+    protected override bool IsAllowAttack()
+    {
+        return characterState == CharacterState.Battling
+            && characterState != CharacterState.Death
+            && characterAction != CharacterAction.GotHit
+            && base.IsAllowAttack();
+    }
+
+
+    #region Normal Attack
+
+    [Header("Normal Attack")]
+    /// <summary>
+    /// 通常攻撃のコンボを最初へ戻すまでの時間。
+    /// </summary>
+    [SerializeField] private float attackReturnToFirstAttackTime = 0.5f;
+    /// <summary>
+    /// 通常攻撃のコンボ継続時間を管理するタイマー。
+    /// </summary>
+    [Networked] private TickTimer normalAttackReturnTimer { get; set; }
+    /// <summary>
+    /// 通常攻撃のコンボ継続タイマーが動作中か確認する。
+    /// </summary>
+    /// <returns>タイマーが動作中の場合はtrue。</returns>
+    private bool IsNormalAttackReturnTimerCounting() => normalAttackReturnTimer.IsRunning && !normalAttackReturnTimer.Expired(Runner);
+    /// <summary>
+    /// 通常攻撃のコンボ継続タイマーを開始する。
+    /// </summary>
+    private void SetAttackReturnTimer() => normalAttackReturnTimer = TickTimer.CreateFromSeconds(Runner, attackReturnToFirstAttackTime);
+
+
+    public override bool IsAllowNormalAttack() => base.IsAllowNormalAttack();
+    public override void NormalAttack()
+    {
+        if (!IsAllowNormalAttack()) return;
+        if (!IsNormalAttackReturnTimerCounting()) TrySetNormalAttackIndex(0);
+        Turn(trackingActorPosition);
+        base.NormalAttack();
+        int nestIndex = (normalAttackIndex + 1) % allNormalAttackFunctions.Length;
+        TrySetNormalAttackIndex(nestIndex);
+        SetAttackReturnTimer();
+    }
+
+    #endregion
+
+    #region ActiveSkill
+    public abstract uint activeSkillCost { get; }
+    protected override bool IsAllowActiveSkill() => TryReduceColor(activeSkillCost, true) && base.IsAllowActiveSkill();
+
+    #endregion
+
+    #region PassiveSkill
+
+    public abstract uint passiveSkillCost { get; }
+
+    protected readonly int passiveSkillTriggerHash = Animator.StringToHash("PassiveSkillTrigger");
+    protected virtual bool IsAllowPassiveSkill() => TryReduceColor(passiveSkillCost, true) && base.IsAllowActiveSkill();
+
+    public abstract void PassiveSkill();
+
+    public virtual void DonePassiveSkill() => CanDoNextCommand();
+
+    #endregion Ult
+
+    #region Ult
+
+    public readonly uint ultCost = 99;
+
+    protected readonly int ultTriggerHash = Animator.StringToHash("Ult");
+    protected virtual bool IsAllowUlt() => TryReduceColor(ultCost, false) && IsAllowAttack();
+
+    public abstract void Ult();
+    public virtual void DoneUlt() => CanDoNextCommand();
+
+    #endregion
+
+    /// <summary>
+    /// NetworkMecanimAnimatorを使用して、
+    /// ネットワーク上でAnimatorのTriggerを再生する。
+    /// </summary>
+    /// <param name="triggerHash">再生するAnimator TriggerのHash値。</param>
+    protected override void SetActorAnimatorTrigger(int triggerHash)
+    {
+        if (!Object.HasStateAuthority || networkAnimator == null) return;
+        networkAnimator.SetTrigger(triggerHash);
     }
 
     #endregion
@@ -542,31 +495,10 @@ public abstract class Character : Actor, IColorDamageable
     /// 現在の色レベルに対応するマテリアルを、
     /// キャラクター本体と各ボディパーツへ適用します。
     /// </summary>
-    protected virtual void ChangeMeshColor()
+    protected virtual void ChangeMeshTexture()
     {
-        ColorMaterial colorLevel = colorSystem.m_colorLevel;
-        int currentMaterialCount = colorLevel.materialSlotCount;
-
-        // 必要な数のマテリアルが設定されていない場合は変更しない。
-        if (currentMaterialCount != requiredMaterialCountPerLevel)
-        {
-            Debug.LogError($"マテリアルを{requiredMaterialCountPerLevel}個設定してください。" +
-                $"現在の設定数：{colorSystem.m_colorLevel.materialSlotCount}個", this);
-            return;
-        }
-
-        if (colorLevel.bodyMaterial == null)
-        {
-            Debug.LogError("メインボディ用のマテリアルが設定されていません。", this);
-            return;
-        }
-
-        // 先頭のマテリアルは、必ずメインのボディメッシュに使用する。
-        actorBodyMesh.material = colorSystem.m_colorLevel.bodyMaterial;
-        // 2個目以降のマテリアルを、その他のボディパーツへ適用する。
-        for (int partIndex = 0; partIndex < othersBodyMeshParts.Length; partIndex++)
-            othersBodyMeshParts[partIndex].sharedMaterial = colorLevel.otherMaterials[partIndex];
-
+        if (!characterBaseData.TryGetTexture2D(colorSystem.lostColorLevel, out Texture2D texture2D)) return;
+        ChangeCoverTexture (texture2D);
     }
 
     /// <summary>
@@ -576,11 +508,11 @@ public abstract class Character : Actor, IColorDamageable
     /// </summary>
     /// <param name="value">消費する色チャージ量。</param>
     /// <returns>色チャージを消費できた場合はtrue。</returns>
-    public virtual bool TryReduceColor(uint value)
+    public virtual bool TryReduceColor(uint value, bool canPassNext)
     {
         if (colorSystem == null) return false;
         // 減少後の色チャージ量と色喪失レベルを計算する。
-        bool canUse = colorSystem.CanColorCharge(ColorChargeType.Decrease, value, true, out int nextCharge, out int nextLostLevel);
+        bool canUse = colorSystem.CanColorCharge(ColorChargeType.Decrease, value, canPassNext, out int nextCharge, out int nextLostLevel);
         // 必要な色チャージを消費できない場合は変更しない。
         if (!canUse) return false;
         bool needToChangeMaterial = colorSystem.lostColorLevel != nextLostLevel;
@@ -592,7 +524,7 @@ public abstract class Character : Actor, IColorDamageable
         // 色喪失レベルに応じてHPの回復可能上限を更新する。
         RecoverMaxHpBarChange();
         // 色喪失レベルが変化した場合のみ、マテリアルを変更する。
-        if (needToChangeMaterial) ChangeMeshColor();
+        if (needToChangeMaterial) ChangeMeshTexture();
         return true;
     }
 
@@ -627,7 +559,7 @@ public abstract class Character : Actor, IColorDamageable
         // 色喪失レベルに応じてHPの回復可能上限を更新する。
         RecoverMaxHpBarChange();
         // 色喪失レベルが変化した場合のみ、マテリアルを変更する。
-        if (needToChangeMaterial) ChangeMeshColor();
+        if (needToChangeMaterial) ChangeMeshTexture();
         return true;
     }
 
@@ -648,9 +580,8 @@ public abstract class Character : Actor, IColorDamageable
         // 登録されている最初の武器をメイン武器として使用する。
         WeaponStatus mainWeaponStatus = _player.allWeaponStatus[0];
         mainWeapon.WeaponInit(this, mainWeaponStatus);
-
-
     }
+
 
     /// <summary>
     /// プレイヤーデータから現在の職業に対応する
@@ -664,7 +595,7 @@ public abstract class Character : Actor, IColorDamageable
             Debug.LogError($"[Chectaor] Can Find {characterType.ToString()}`s Status");
             return;
         }
-        actorStatus.StatusInit(status);
+        characterBaseData.StatusInit(status);
     }
 
 
@@ -701,10 +632,15 @@ public abstract class Character : Actor, IColorDamageable
     /// </summary>
     public override void Spawned()
     {
+        Debug.Log($"[Spawned Before Init] {transform.position}");
+
         ActorInit();
         if (!Object.HasStateAuthority) return;
         AllStatusInit();
-        
+
+        Debug.Log($"[Spawned After Init] {transform.position}");
+
+
     }
     /// <summary>
     /// NetworkObjectがDespawnされた際に、

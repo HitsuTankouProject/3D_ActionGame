@@ -1,5 +1,6 @@
 ﻿using Cysharp.Threading.Tasks;
 using Fusion;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -27,16 +28,51 @@ public abstract class Actor : NetworkBehaviour, IDamageable
     /// アクターのアニメーションを制御するAnimator。
     /// </summary>
     [SerializeField] protected Animator actorAnimator;
+    protected virtual void ResetAllAnimatorHashAndIndex()
+    {
+
+        actorAnimator.ResetTrigger(gotHitAndFlyTriggerHash);
+        actorAnimator.ResetTrigger(gotHitTriggerHash);
+
+        actorAnimator.ResetTrigger(deadTriggerHash);
+        actorAnimator.SetBool(isMoveBoolHash, false);
+
+        
+        actorAnimator.ResetTrigger(normalAttackTriggerHash);
+        TrySetNormalAttackIndex(0);
+
+        actorAnimator.ResetTrigger(activeSkillTriggerHash);
+
+
+    }
+
     /// <summary>
-    /// アクターのステータス情報。
+    /// ActorStatusからHP・攻撃力・防御力を取得し、
+    /// 戦闘で使用するステータスを初期化する。
     /// </summary>
-    public ActorStatus actorStatus;
+    protected abstract void AllStatusInit();
 
-    #region Status
 
-    [Header("Actor Status")]
+
+    /// <summary>
+    /// アクター固有の初期化処理を行う。
+    /// </summary>
+    public abstract void ActorInit();
+
+    /// <summary>
+    /// NetworkObjectがDespawnされた際の処理。
+    /// </summary>
+    /// <param name="runner">使用中のNetworkRunner。</param>
+    /// <param name="hasState">
+    /// Despawn時にオブジェクトの状態を保持しているか。
+    /// </param>
+    public override void Despawned(NetworkRunner runner, bool hasState) { }
+
+    #region LifeCycle
 
     #region Hp
+
+    [Header("Hp")]
     /// <summary>
     /// アクターの最大HP。
     /// </summary>
@@ -79,6 +115,8 @@ public abstract class Actor : NetworkBehaviour, IDamageable
         if (useAnimation) healthBar.ChangeValueTo(normalizedHp).Forget();
         else healthBar.SetFrontBarValueImmediately(normalizedHp);
     }
+
+
     /// <summary>
     /// HPが変更された際にHealthBarを更新する。
     /// </summary>
@@ -86,55 +124,115 @@ public abstract class Actor : NetworkBehaviour, IDamageable
 
     #endregion
 
-    #region Atk
-
-    /// <summary> 攻撃力レベルの補正を適用した現在の攻撃力を取得します。 </summary>
-    public int atkIndex {  get; protected set; }
-
-    #endregion
-
     #region Def
+    [Header("Def")]
+
 
     /// <summary> 防御力レベルの補正を適用した現在の防御力を取得します。 </summary>
-    private int defValue;
+    public float defIndex { get; protected set; }
 
     /// <summary>
     /// 現在の防御力倍率。
     /// </summary>
-    [Networked]  public float nowDefScale { get; private set; }
-    /// <summary>
-    /// 防御力倍率を指定された値へ変更します。
-    /// </summary>
-    /// <param name="targetScale">変更後の防御力倍率。</param>
-    public void ChangeDefScale(float target) => nowDefScale = target;
-    /// <summary>
-    /// 防御力倍率を最小倍率へ戻します。
-    /// </summary>
-    public void ReturnToMinDefScale() => nowDefScale = actorStatus.actorBasicStatus.actorMinDefScale;
+    public float nowDefScale { get; protected set; }
 
     #endregion
 
-    #region GotHit
+    #region Poise
+
+    [Header("Poise")]
+    protected abstract int maxPoise { get; }
+    protected abstract float poiseResistance { get; }
+    protected abstract float poiseRecoveryPerSecond { get; }
+    [Networked] protected int networkPoise { get; set; } 
+    [Networked] private bool canRecoverPoise { get; set; } = true;
+
+    protected void SetPoiseRecoverable(bool canRecovery) => canRecoverPoise = canRecovery;
+    private void RecoverPoiseProcess(float runnerDeltaTime)
+    {
+        if (!canRecoverPoise || networkPoise == maxPoise) return;
+
+        int recovery = Mathf.FloorToInt(poiseRecoveryPerSecond * runnerDeltaTime);
+
+        networkPoise += recovery;
+    }
+
+
+
+    #endregion
+
+    [Header("Hp Reeducation")]
+    [Networked] private bool canReduceHp { get; set; } = true;
+    protected void AllowHpReduce() => canReduceHp = true;
+
+
+    #region GotHitReaction
+
+    protected enum GotHitReactionType { None, GotHit, GotHitAndFly, }
+
+    protected readonly int gotHitTriggerHash = Animator.StringToHash("GotHitTrigger");
+    protected virtual void GotHit()
+    {
+        canReduceHp = false;
+        SetActorAnimatorTrigger(gotHitTriggerHash);
+
+    }
+
+    protected readonly int gotHitAndFlyTriggerHash = Animator.StringToHash("GotHitAndFlyTrigger");
+    protected virtual void GotHitAndFly()
+    {
+        canReduceHp = false;
+        SetActorAnimatorTrigger(gotHitAndFlyTriggerHash);
+    }
+
+    protected GotHitReactionType GetGotHitReactionType(int roiseReduce)
+    {
+        networkPoise -= roiseReduce;
+
+        if (networkPoise <= 0)
+        {
+            networkPoise = 0;
+            return GotHitReactionType.GotHitAndFly;
+        }
+
+        bool haveGotReaction = (maxPoise * poiseResistance) <= roiseReduce;
+        if (haveGotReaction) return GotHitReactionType.GotHit;
+        else return GotHitReactionType.None;
+
+    }
+    protected virtual void GotHitReaction(GotHitReactionType gotHitReactionType)
+    {
+        switch(gotHitReactionType)
+        { 
+            case GotHitReactionType.None:                           return;
+            case GotHitReactionType.GotHit:         GotHit();       return;
+            case GotHitReactionType.GotHitAndFly:   GotHitAndFly(); return;
+            default:                                                return;
+        }
+    }
+
+    #endregion
+
+    #region Hp Reducation
+
     /// <summary>
     /// 受けたダメージと現在の防御力・防御倍率から、
     /// 実際に減少するHP量を計算する。
     /// </summary>
     /// <param name="damage">受ける元のダメージ量。</param>
     /// <returns>防御計算後の最終ダメージ量。</returns>
-    protected virtual int GotHitHpLost(int damage)
+    protected virtual int GotHitHpLost(int damage, bool isCritical)
     {
-        // 0以下のダメージは無効とする。
-        if (damage <= 0) return 0;
-
+        float criticalConus = isCritical ? 1.25f : 1.0f;
         // 防御力が0以下の場合は、ダメージをそのまま適用する。
         // 通常は発生しない想定だが、0除算を防ぐために確認する。
-        if (defValue <= 0) return damage;
+        if (defIndex <= 0) return Mathf.FloorToInt(damage * criticalConus);
 
         // ダメージが防御力以下の場合は、現在の防御倍率を直接適用する。
-        if (damage <= defValue) return Mathf.RoundToInt(damage * (1.0f - nowDefScale));
+        if (damage <= defIndex) return Mathf.RoundToInt(damage * (1.0f - nowDefScale));
 
         // ダメージが防御力の何回分に相当するかを計算する。
-        float damage_per_defValue = damage / (float)defValue;
+        float damage_per_defValue = damage / (float)defIndex;
         int totalDamage = 0;
         int maxCalculate = Mathf.CeilToInt(damage_per_defValue);
 
@@ -146,79 +244,78 @@ public abstract class Actor : NetworkBehaviour, IDamageable
 
             // 防御倍率が最低値を下回る場合は最低値に制限し、
             // 残りのダメージをまとめて計算する。
-            if (defScale < actorStatus.actorBasicStatus.actorMinDefScale)
+            if (defScale < nowDefScale)
             {
-                defScale = actorStatus.actorBasicStatus.actorMinDefScale;
+                defScale = nowDefScale;
                 index = damage_per_defValue;
             }
             // 1回につき、防御力1回分までのダメージを計算する。
             else index = Mathf.Min(damage_per_defValue, 1.0f);
 
-            int damageValue = Mathf.RoundToInt(defValue * index * (1 - defScale));
+            int damageValue = Mathf.RoundToInt(defIndex * index * (1 - defScale));
             totalDamage += damageValue;
             damage_per_defValue -= index;
 
             // すべてのダメージを計算し終えた場合は終了する。
             if (damage_per_defValue <= 0) break;
         }
-        return totalDamage;
+
+
+        return Mathf.FloorToInt(totalDamage * criticalConus);
     }
 
+    protected virtual void HpReducation(int damage)
+    {
+        if (!Object.HasStateAuthority || nowHp == 0) return;
+        nowHp = Mathf.Max((nowHp - damage), 0);
+        if (nowHp == 0) Death();
+
+    }
     /// <summary>
     /// State Authority側でダメージ計算を行い、
     /// 最終ダメージをアクターへ適用する。
     /// </summary>
     /// <param name="damage">受ける元のダメージ量。</param>
-    protected virtual void ApplyDamage(int damage)
+    protected virtual void ApplyDamage(int damage, int poiseReduce)
     {
-        if (!Object.HasStateAuthority) return;
-        int finalDamage = GotHitHpLost(damage);
+        if (!Object.HasStateAuthority || !canReduceHp) return;
+
+        GotHitReactionType gotHitReactionType = GetGotHitReactionType(poiseReduce);
+        bool isCritical = gotHitReactionType != GotHitReactionType.GotHitAndFly;
+
+        int finalDamage = GotHitHpLost(damage, isCritical);
         if (finalDamage <= 0) return;
-        GotHit(finalDamage);
+        HpReducation(finalDamage);
+        GotHitReaction(gotHitReactionType);
     }
+
+    /// <summary>
+    /// State Authorityへダメージ処理を要求するRPC。
+    /// </summary>
+    /// <param name="damage">与えるダメージ量。</param>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    private void RPC_RequestDamage(int damage, int poiseReduce) => ApplyDamage(damage, poiseReduce);
+
     /// <summary>
     /// アクターへダメージを与える。
     /// State Authorityを持っていない場合は、
     /// RPCを使用してState Authorityへダメージ処理を要求する。
     /// </summary>
     /// <param name="damage">与えるダメージ量。</param>
-    public void TakeDamage(int damage)
+    public void TakeDamage(int damage, int poiseReduce)
     {
-        if (damage <= 0) return;
+        if (!canReduceHp || damage <= 0) return;
 
-        if (Object.HasStateAuthority)
-        {
-            ApplyDamage(damage);
-            return;
-        }
-
-        RPC_RequestDamage(damage);
+        if (Object.HasStateAuthority) ApplyDamage(damage, poiseReduce);
+        else RPC_RequestDamage(damage, poiseReduce);
     }
 
-    protected virtual void GotHit(int damage)
-    {
-        if (!Object.HasStateAuthority || nowHp == 0) return;
-
-        nowHp = Mathf.Max((nowHp - damage), 0);
-        Debug.Log(nowHp, this);
-        if (nowHp == 0)
-        {
-            Death();
-            return;
-        }
-
-    }
-    /// <summary>
-    /// State Authorityへダメージ処理を要求するRPC。
-    /// </summary>
-    /// <param name="damage">与えるダメージ量。</param>
-    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    private void RPC_RequestDamage(int damage) => ApplyDamage(damage);
 
     #endregion
 
-    #region Death
+    #region Dead
 
+    protected readonly int deadTriggerHash = Animator.StringToHash("DeadTrigger");
     /// <summary>
     /// アクターの死亡処理を行う。
     /// 追跡対象として選択できない状態にし、
@@ -229,34 +326,117 @@ public abstract class Actor : NetworkBehaviour, IDamageable
         if (!Object.HasStateAuthority) return;
 
         canBeTrack = false;
+        canReduceHp = false;
         StopTracking();
+        SetActorAnimatorTrigger(deadTriggerHash);
+
     }
+
+    #endregion
+
+    #endregion
+
+    #region Moving
+    [Header("Move")]
+    public abstract float moveSpeedIndex { get; }
+    protected readonly string isMoveBoolHash = "IsMove";
+    protected abstract bool IsAllowMove();
+
+    /// <summary>
+    /// 指定された方向へアクターを移動させる。
+    /// </summary>
+    /// <param name="moveDirection">移動方向。</param>
+    public abstract void Move(Vector3 moveDirection);
+    [Header("Turn")]
+    /// <summary>
+    /// アクターの回転速度。
+    /// </summary>
+    protected readonly float turnSpeed = 180.0f;
+    /// <summary>
+    /// 指定された方向へアクターを向かせる。
+    /// </summary>
+    /// <param name="direction">向く方向。</param>
+    protected abstract void Turn(Vector3 direction);
+
+    #endregion
+
+    [Header("Attack Index")]
+
+    /// <summary> 攻撃力レベルの補正を適用した現在の攻撃力を取得します。 </summary>
+    public int atkIndex { get; protected set; }
+
+    #region Tracking
+    [Header("Tracking")]
+    /// <summary>
+    /// このアクターが他のアクターから追跡対象として選択可能かを表す。
+    /// </summary>
+    [Networked] public NetworkBool canBeTrack { get; protected set; } = true;
+    /// <summary>
+    /// 現在追跡しているアクター。
+    /// </summary>
+    public Actor trackingActor { get; protected set; } = null;
+    /// <summary>
+    /// アクターが追跡可能な最大距離。
+    /// </summary>
+    protected abstract float trackDistance { get; }
+
+    /// <summary>
+    /// 現在追跡しているアクターの位置。
+    /// 対象が存在しない場合は自身の前方位置を返す。
+    /// </summary>
+    public Vector3 trackingActorPosition => trackingActor == null ? transform.position + transform.forward : trackingActor.transform.position;
+    /// <summary>
+    /// 現在追跡しているアクターまでの距離。
+    /// 対象が存在しない場合は最大値を返す。
+    /// </summary>
+    protected float trackingActorDistance => trackingActor == null ? float.MaxValue : Vector3.Distance(transform.position, trackingActor.transform.position);
+    /// <summary>
+    /// 現在の追跡対象が追跡可能距離の外にいるか判定する。
+    /// </summary>
+    /// <returns>
+    /// 対象が存在しない、または追跡距離外の場合はtrue。
+    /// </returns>
+    public bool IsTrackingActorOutOfTrackDistance()
+    {
+        if (trackingActor == null) return true;
+        return trackingActorDistance > trackDistance;
+    }
+
+
+    /// <summary>
+    /// 追跡可能なアクターを検索し、
+    /// 追跡対象として設定する。
+    /// </summary>
+    /// <returns>
+    /// 追跡対象を取得できた場合はtrue。
+    /// </returns>
+    public abstract bool TryTrackActor();
+
+
+    protected virtual bool IsLostTrack() => IsTrackingActorOutOfTrackDistance();
+
+    /// <summary>
+    /// 現在の追跡対象を解除する。
+    /// </summary>
+    protected virtual void StopTracking() => trackingActor = null;
 
     #endregion
 
     /// <summary>
-    /// ActorStatusからHP・攻撃力・防御力を取得し、
-    /// 戦闘で使用するステータスを初期化する。
+    /// 次の行動を実行可能かを表す。
     /// </summary>
-    protected virtual void AllStatusInit()
+    public bool canDoNextCommand {  get; protected set; } = true;
+    /// <summary>
+    /// 次の行動を実行可能な状態へ変更する。
+    /// </summary>
+    public virtual void CanDoNextCommand()
     {
-
-        maxHp = actorStatus.FinalHpIndex();
-        atkIndex = actorStatus.FinalAtkIndex();
-        defValue = actorStatus.FinalDefIndex();
-        Debug.Log($"Actor Status Init : MaxHp = {maxHp}, Atk = {atkIndex}, Def = {defValue}", this);
-
-        // 最大HPをネットワーク同期用の値へ設定する。
-        networkMaxHp = maxHp;
-        // 初期HPを最大HPにする。
-        nowHp = networkMaxHp;
-        // 防御倍率を初期状態へ戻す。
-        ReturnToMinDefScale();
+        if (!Object.HasStateAuthority) return;
+        canDoNextCommand = true; 
     }
 
-    #endregion
-
     #region Weapon
+
     [Header("Weapon")]
     /// <summary>
     /// アクターが現在装備しているメイン武器。
@@ -266,6 +446,20 @@ public abstract class Actor : NetworkBehaviour, IDamageable
     /// メイン武器を配置するTransform。
     /// </summary>
     [SerializeField] protected Transform mainWeaponTransform;
+
+    [SerializeField] private GameObject mainWeaponSheathObject;
+    public virtual void SheathWeapon()
+    {
+        mainWeaponSheathObject.SetActive(true);
+        mainWeapon.gameObject.SetActive(false);
+    }
+
+    public virtual void DrawWeapon()
+    {
+        mainWeaponSheathObject.SetActive(false);
+        mainWeapon.gameObject.SetActive(true);
+    }
+
 
     /// <summary>
     /// メイン武器の当たり判定を有効にする。
@@ -284,151 +478,73 @@ public abstract class Actor : NetworkBehaviour, IDamageable
 
     #endregion
 
-    #region Track
-    /// <summary>
-    /// このアクターが他のアクターから追跡対象として選択可能かを表す。
-    /// </summary>
-    [Networked] public NetworkBool canBeTrack { get; protected set; }
-    /// <summary>
-    /// 現在追跡しているアクター。
-    /// </summary>
-    public Actor trackingActor { get; protected set; } = null;
-    /// <summary>
-    /// 現在追跡しているアクターの位置。
-    /// 対象が存在しない場合は自身の前方位置を返す。
-    /// </summary>
-    protected Vector3 trackingActorPosition => trackingActor == null ? transform.position + transform.forward : trackingActor.transform.position;
-    /// <summary>
-    /// 現在追跡しているアクターまでの距離。
-    /// 対象が存在しない場合は最大値を返す。
-    /// </summary>
-    protected float trackingActorDistance => trackingActor == null ? float.MaxValue : Vector3.Distance(transform.position, trackingActor.transform.position);
-    /// <summary>
-    /// 現在の追跡対象が追跡可能距離の外にいるか判定する。
-    /// </summary>
-    /// <returns>
-    /// 対象が存在しない、または追跡距離外の場合はtrue。
-    /// </returns>
-    protected bool IsTrackingActorOutOfTrackDistance()
-    {
-        if (trackingActor == null) return true;
-        return trackingActorDistance > trackDistance;
-    }
-    /// <summary>
-    /// アクターが追跡可能な最大距離。
-    /// </summary>
-    protected abstract float trackDistance { get; }
-    /// <summary>
-    /// 追跡可能なアクターを検索し、
-    /// 追跡対象として設定する。
-    /// </summary>
-    /// <returns>
-    /// 追跡対象を取得できた場合はtrue。
-    /// </returns>
-    protected abstract bool TryTrackActor();
-    /// <summary>
-    /// 現在の追跡対象を解除する。
-    /// </summary>
-    protected virtual void StopTracking() => trackingActor = null;
-    /// <summary>
-    /// 現在の追跡対象が引き続き追跡可能か確認する。
-    /// 追跡不可、または追跡距離外になった場合は追跡を解除する。
-    /// </summary>
-    protected virtual void UpdateTracking()
-    {
-        if (trackingActor == null) return;
-        if (!trackingActor.canBeTrack)
-        {
-            // 対象が追跡不可状態になった場合は追跡を終了する。
-            StopTracking();
-            return;
-        }
-        // 追跡可能距離の外に出た場合も追跡を終了する。
-        if (IsTrackingActorOutOfTrackDistance()) StopTracking();
-    }
 
-    #endregion
+    protected virtual bool IsAllowAttack() => Object.HasStateAuthority && canDoNextCommand && mainWeapon != null;
 
-    #region ActionProcess
-    /// <summary>
-    /// 指定された方向へアクターを移動させる。
-    /// </summary>
-    /// <param name="moveDirection">移動方向。</param>
-    public abstract void Move(Vector3 moveDirection);
-    /// <summary>
-    /// アクターの回転速度。
-    /// </summary>
-    protected float turnSpeed = 180.0f;
-    /// <summary>
-    /// 指定された方向へアクターを向かせる。
-    /// </summary>
-    /// <param name="direction">向く方向。</param>
-    protected abstract void Turn(Vector3 direction);
-    /// <summary>
-    /// 次の行動を実行可能かを表す。
-    /// </summary>
-    protected bool canDoNextCommand = true;
-    /// <summary>
-    /// 次の行動を実行可能な状態へ変更する。
-    /// </summary>
-    public virtual void CanDoNextCommand() => canDoNextCommand = true;
-
-    #endregion
-
-    #region Animation
-
-    /// <summary>
-    /// 現在のアニメーションをキャンセルするTrigger Hash。
-    /// </summary>
-    protected readonly int cancelTriggerHash = Animator.StringToHash("Cancel");
-
-    protected const string runBool = "Run";
-
+    #region Normal Attack
     /// <summary>
     /// 通常攻撃アニメーションのTrigger Hash一覧。
     /// </summary>
-    protected abstract int[] allNormalAttackHashes { get; }
-    /// <summary>
-    /// アクティブスキルのTrigger Hash。
-    /// </summary>
-    protected readonly int activeSkillTriggerHash = Animator.StringToHash("ActiveSkill");
-    /// <summary>
-    /// 被ダメージアニメーションのTrigger Hash。
-    /// </summary>
-    protected readonly int gotHitTriggerHash = Animator.StringToHash("Hit");
-    /// <summary>
-    /// 死亡アニメーションのTrigger Hash。
-    /// </summary>
-    protected readonly int deathTriggerHash = Animator.StringToHash("Death");
+    protected static readonly int normalAttackTriggerHash = Animator.StringToHash("NormalAttackTrigger");
+    protected static readonly string normalAttackIndexHash = "NormalAttackIndex";
 
+    protected int normalAttackIndex = 0;
+    protected abstract Action[] allNormalAttackFunctions { get; }
 
-    /// <summary>
-    /// すべての通常攻撃Triggerをリセットする。
-    /// </summary>
-    protected virtual void ReSetAllTheAttackTrigger()
+    protected bool TrySetNormalAttackIndex(int index)
     {
-        if (actorAnimator == null) return;
-        foreach (var trigger in allNormalAttackHashes)
-            actorAnimator.ResetTrigger(trigger);
+        if (index < 0 || index >= allNormalAttackFunctions.Length) return false;
+        normalAttackIndex = index;
+        SetActorAnimatorInt(normalAttackIndexHash, normalAttackIndex);
+        return true;
     }
+    public virtual bool IsAllowNormalAttack()
+        => IsAllowAttack() && !(normalAttackIndex < 0 || normalAttackIndex >= allNormalAttackFunctions.Length);
+
+    public virtual void NormalAttack()
+    {
+        canDoNextCommand = true;
+        allNormalAttackFunctions[normalAttackIndex]?.Invoke();
+        SetActorAnimatorTrigger(normalAttackTriggerHash);
+    }
+    public virtual void NormalAttack(int index)
+    {
+        if(!TrySetNormalAttackIndex(index)) return;
+        canDoNextCommand = true;
+        allNormalAttackFunctions[normalAttackIndex]?.Invoke();
+        SetActorAnimatorTrigger(normalAttackTriggerHash);
+    }
+
+
+
+    public virtual void DoneNormalAttack() => CanDoNextCommand();
 
     #endregion
 
+    #region ActiveSkill
+    protected readonly int activeSkillTriggerHash = Animator.StringToHash("ActiveSkillTrigger");
+    protected virtual bool IsAllowActiveSkill() => IsAllowAttack();
+    public abstract void ActiveSkill();
 
-    /// <summary>
-    /// アクター固有の初期化処理を行う。
-    /// </summary>
-    public abstract void ActorInit();
-    /// <summary>
-    /// NetworkObjectがDespawnされた際の処理。
-    /// </summary>
-    /// <param name="runner">使用中のNetworkRunner。</param>
-    /// <param name="hasState">
-    /// Despawn時にオブジェクトの状態を保持しているか。
-    /// </param>
-    public override void Despawned(NetworkRunner runner, bool hasState)
+
+
+
+
+    public virtual void DoneActiveSkill() => CanDoNextCommand();
+
+    #endregion
+
+    protected virtual void SetActorAnimatorTrigger(int triggerHash) => actorAnimator.SetTrigger(triggerHash);
+    protected virtual void SetActorAnimatorBool(string boolHash, bool value) => actorAnimator.SetBool(boolHash, value);
+    protected virtual void SetActorAnimatorInt(string intHash, int value) => actorAnimator.SetInteger(intHash, value);
+
+
+
+    public override void FixedUpdateNetwork()
     {
-        
+        RecoverPoiseProcess(Runner.DeltaTime);
+
+
 
     }
 

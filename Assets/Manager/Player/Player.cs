@@ -233,7 +233,11 @@ public class Player : MonoBehaviour, ICharacterInPut
 
         if (InputManager.canMoveMousePad) return;
 
-        if (CharacterInPut.TryActiveSkill(this)) return;
+        if (CharacterInPut.TryActiveSkill(this) || controlling_Character.IsAllowNormalAttack())
+        {
+            controlling_Character.NormalAttack();
+            return;
+        }
         else if (CharacterInPut.TryPassiveSkill(this)) return;
         else if(CharacterInPut.TryNormalAttack(this)) return;
 

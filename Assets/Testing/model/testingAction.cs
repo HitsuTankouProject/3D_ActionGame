@@ -3,6 +3,44 @@
 public class testingAction : MonoBehaviour
 {
 
+    ///// <summary>
+    ///// 現在の追跡対象を解除する。
+    ///// </summary>
+    //protected override void StopTracking()
+    //{
+    //    base.StopTracking();
+    //    // _inGame.playerCameraFollow.ToggleAlwaysBehindCharacter();
+
+    //}
+    ///// <summary>
+    ///// 追跡可能距離内に存在するモンスターを検索し、
+    ///// 最初に見つかった追跡可能なモンスターを追跡対象に設定する。
+    ///// </summary>
+    ///// <returns>追跡対象を取得できた場合はtrue。</returns>
+    //protected override bool TryTrackActor()
+    //{
+    //    if (_inGame.allMonsters == null || _inGame.allMonsters.Count == 0) return false;
+
+    //    foreach (Monster monster in _inGame.allMonsters)
+    //    {
+    //        // 存在しないモンスター、または追跡不可能なモンスターは除外する。
+    //        if (monster == null || !monster.canBeTrack) continue;
+    //        // 追跡可能距離より遠いモンスターは対象外とする。
+    //        if (Vector3.Distance(monster.transform.position, transform.position) > trackDistance) continue;
+
+    //        trackingActor = monster;
+    //        Turn(trackingActorPosition);
+    //        //_inGame.playerCameraFollow.TurnCameraToCharacterBack();
+
+    //        return true;
+
+    //    }
+
+    //    return false;
+
+    //}
+
+
     public Animator animator;
     private enum ActionState
     {

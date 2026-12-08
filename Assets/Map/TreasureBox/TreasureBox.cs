@@ -1,7 +1,7 @@
 ﻿using UnityEngine;
 using Cysharp.Threading.Tasks;
 
-public class TreasureBox : MonoBehaviour, IDamageable, IItemDrop, ISwitcher
+public class TreasureBox : MonoBehaviour, IItemDrop, ISwitcher
 {
     [SerializeField] private Transform boxTop;
     [SerializeField] private float openTime = 0.25f;
@@ -29,12 +29,6 @@ public class TreasureBox : MonoBehaviour, IDamageable, IItemDrop, ISwitcher
         isOpened = true;
         await Switcher.SwitchInRotation(this, Switcher.SwitchStage.Open);
         this.DropMultiWeaponIn(transform.position , 10);
-    }
-
-    public void TakeDamage(int damage)
-    {
-        if (isOpened) return;
-        OpenTheBox().Forget();
     }
 
 }

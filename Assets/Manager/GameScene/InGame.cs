@@ -171,10 +171,10 @@ public class InGame : MonoBehaviour
 
 
         Debug.Log(
-            $"Playerを生成しました。\n" +
-            $"Player：{localPlayer}\n" +
-            $"Position：{spawnPosition}",
-            playerObject);
+            $"[Spawn Test]\n" +
+            $"Expected Position: {spawnPosition}\n" +
+            $"Actual Position: {playerObject.transform.position}"
+        );
     }
 
 
@@ -241,7 +241,9 @@ public class InGame : MonoBehaviour
     {
         gameStage = InGameStage.End;
         UpdateCharacterAndMonsterList();
-        foreach (Character character in allPlayerCharacters) character.ReturnIdle();
+        //foreach (Character character in allPlayerCharacters) character.ReturnIdle();
+
+
         _networkManager.TryGoRelease();
 
     }

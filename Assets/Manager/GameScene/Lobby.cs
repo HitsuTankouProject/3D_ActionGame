@@ -31,11 +31,9 @@ public class Lobby : MonoBehaviour
     [SerializeField] private Character characterModel;
 
     [SerializeField] private Adventurer adventurerModel;
-    [SerializeField] private Warrior warriorModel;
     public void TurnOnTargetModel()
     {
         adventurerModel.gameObject.SetActive(nowShowingCharacterType == CharacterType.Adventurer);
-        warriorModel.gameObject.SetActive(nowShowingCharacterType == CharacterType.Warrior);
     }
 
     public MeshRenderer mainWeapon => characterModel.mainWeapon.weaponRenderer;
@@ -53,10 +51,10 @@ public class Lobby : MonoBehaviour
 
     [Header("Character Status")]
     [SerializeField] private GameObject statusObject;
-    [SerializeField] private ActorBasicStatus adventurerBasicStatus;
-    private ActorStatus adventurerStatus;
-    [SerializeField] private ActorBasicStatus warriorBasicStatus;
-    private ActorStatus warriorStatus;
+    [SerializeField] private CharacterBaseData adventurerBasicStatus;
+    private Status adventurerStatus;
+    [SerializeField] private CharacterBaseData warriorBasicStatus;
+    private Status warriorStatus;
     [Header("Character Status Lv")]
     [SerializeField] private TMP_Text character_Lv;
     [SerializeField] private TMP_Text character_LevelPoint;
@@ -84,31 +82,33 @@ public class Lobby : MonoBehaviour
             return;
         }
 
-        adventurerStatus = new(playerAdventurerStatus);
-        adventurerStatus.actorBasicStatus = adventurerBasicStatus;
-        warriorStatus = new(playerWarriorStatus);
-        warriorStatus.actorBasicStatus = warriorBasicStatus;
+        adventurerStatus = playerAdventurerStatus;
+        warriorStatus = playerWarriorStatus;
 
 
     }
-    private bool TryGetActorStatus(out ActorStatus actorStatus)
+    private bool TryGetActorStatus(out Status actorStatus, out CharacterBaseData characterBaseData)
     {
         actorStatus = default;
-
-        actorStatus = nowShowingCharacterType switch
+        characterBaseData = default;
+        switch (nowShowingCharacterType)
         {
-            CharacterType.Adventurer => adventurerStatus,
-            CharacterType.Warrior => warriorStatus,
-            _ => default
-        };
+            case CharacterType.Adventurer: 
+                actorStatus = adventurerStatus;
+                characterBaseData = adventurerBasicStatus;
+                return true;
+            case CharacterType.Warrior: 
+                actorStatus = warriorStatus;
+                characterBaseData = warriorBasicStatus;
 
-        return actorStatus != default;
+                return true;
+            default: return false;
+        }
     }
 
     private void ChangeNowShowingCharacterStatus()
     {
-        if (!TryGetActorStatus(out ActorStatus actorStatus)) return;
-        Status status = actorStatus.status;
+        if (!TryGetActorStatus(out Status status, out CharacterBaseData characterBaseData)) return;
 
         character_Type.text = nowShowingCharacterType.ToString();
         character_Lv.text = $"キャラクターレベル：{status.Lv}";
@@ -120,9 +120,9 @@ public class Lobby : MonoBehaviour
         character_ActiveLv.text = $"アクティブレベル：{status.ActiveLv}";
         character_UltLv.text = $"アルティメットレベル：{status.UltLv}";
 
-        int hp = actorStatus.FinalHpIndex();
-        int atk = actorStatus.FinalAtkIndex();
-        int def = actorStatus.FinalDefIndex();
+        int hp = characterBaseData.FinalHpIndex();
+        int atk = characterBaseData.FinalAtkIndex();
+        int def = characterBaseData.FinalDefIndex();
 
         character_maxHp.text = $"HP：{hp}";
         character_maxDef.text = $"攻撃：{atk}";
@@ -389,10 +389,6 @@ public class Lobby : MonoBehaviour
         characterModel = nowShowingCharacterType switch
         {
             CharacterType.Adventurer => adventurerModel,
-
-            CharacterType.Warrior => warriorModel,
-
-
             _ => null
         };
 

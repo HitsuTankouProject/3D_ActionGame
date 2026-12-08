@@ -1655,24 +1655,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bd525a91721baaa4fb664a01259695f3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Warrior
-  actorBodyMesh: {fileID: 3207542302341819235}
-  actorStatus:
-    actorBasicStatus: {fileID: 11400000, guid: 1a8bc47c662cfe849b5e00f721768791, type: 2}
-  actorAnimator: {fileID: 3714336361411374341}
-  characterController: {fileID: 2953463871808081414}
-  maxHp: 0
-  _nowHp: 0
-  healthBar: {fileID: 183388505679992708}
-  mainWeapon: {fileID: 430171420856479877}
-  mainWeaponTransform: {fileID: 2095094448930138498}
-  _canBeTrack:
-    RawValue: 0
-  othersBodyMeshParts:
-  - {fileID: 1648752754976978998}
-  networkAnimator: {fileID: 3952216982836474967}
-  stage: 0
-  colorSystem: {fileID: 7832837941453269495}
-  colorBar: {fileID: 0}
 --- !u!114 &7832837941453269495
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1685,24 +1667,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e9129a773adcb8841aac8b11b519fe88, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ColorSystem
-  m_AllColorLevels:
-  - bodyMaterial: {fileID: 2100000, guid: 38a56535360668d4dae658a923685721, type: 2}
-    otherMaterials:
-    - {fileID: 2100000, guid: aee62e4f1eec8884cae89e7307a7b638, type: 2}
-    - {fileID: 2100000, guid: 30b59b1629cb4634d856eba0db5cfe02, type: 2}
-  - bodyMaterial: {fileID: 2100000, guid: 70c4024a34f0cd743b4106439c38fa86, type: 2}
-    otherMaterials:
-    - {fileID: 2100000, guid: 731776e802bc8de4ea925d3ee951bedc, type: 2}
-    - {fileID: 2100000, guid: 9e0c16f4473c8764abe2ea44ff5f0602, type: 2}
-  - bodyMaterial: {fileID: 2100000, guid: de1f2a1f90f5ddb46852e5e2386a9774, type: 2}
-    otherMaterials:
-    - {fileID: 2100000, guid: afa64b08efaa04e42b19e58947161733, type: 2}
-    - {fileID: 2100000, guid: f5a10629fdb06f4488be26977e9f555b, type: 2}
-  - bodyMaterial: {fileID: 2100000, guid: d3afb8b3ddf61bb49abac9bf6198f96d, type: 2}
-    otherMaterials:
-    - {fileID: 2100000, guid: c3916eeccf5268e47b915eabda39d65b, type: 2}
-    - {fileID: 2100000, guid: 0682bc3b87d37f34f9940d16b9bfc725, type: 2}
-  lostColorLevel: 0
   nowColorCharge: 100
 --- !u!143 &2953463871808081414
 CharacterController:
@@ -1770,7 +1734,6 @@ MonoBehaviour:
   NestedObjects: []
   NetworkedBehaviours:
   - {fileID: 8976660591382361157}
-  - {fileID: -5648657357007658593}
   - {fileID: 3952216982836474967}
   ForceRemoteRenderTimeframe: 0
 --- !u!114 &3952216982836474967
@@ -1991,17 +1954,6 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 8a3e7234eb0aee54ab6ff07893362b17, type: 3}
---- !u!114 &183388505679992708 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 1667187566226823154, guid: 8a3e7234eb0aee54ab6ff07893362b17, type: 3}
-  m_PrefabInstance: {fileID: 1560651880883273846}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 48b496a2bce82a646994ac4e4c2c7065, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HealthBar
 --- !u!4 &7671975377312144666 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 9210099182384979308, guid: 8a3e7234eb0aee54ab6ff07893362b17, type: 3}
@@ -2018,7 +1970,7 @@ PrefabInstance:
     - target: {fileID: 6900279380034184689, guid: 1ac614063d5345f4fa81033cc4727bcf, type: 3}
       propertyPath: weaponUser
       value: 
-      objectReference: {fileID: -5648657357007658593}
+      objectReference: {fileID: 0}
     - target: {fileID: 7247788742352581148, guid: 1ac614063d5345f4fa81033cc4727bcf, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
@@ -2068,17 +2020,6 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 1ac614063d5345f4fa81033cc4727bcf, type: 3}
---- !u!114 &430171420856479877 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 6900279380034184689, guid: 1ac614063d5345f4fa81033cc4727bcf, type: 3}
-  m_PrefabInstance: {fileID: 6501774173634762100}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f2a53946baee4bd4e8b1be3f1db867e0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Sword
 --- !u!4 &4517005269587142504 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7247788742352581148, guid: 1ac614063d5345f4fa81033cc4727bcf, type: 3}

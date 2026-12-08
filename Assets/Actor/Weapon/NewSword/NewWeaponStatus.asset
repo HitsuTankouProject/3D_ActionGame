@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a16cf53a032da044494da333e9402c6c, type: 3}
+  m_Name: NewWeaponStatus
+  m_EditorClassIdentifier: Assembly-CSharp::SwordBaseData
+  rare: 1
+  item_id: 1
+  weaponMaterial: {fileID: 2100000, guid: d39b53dc1d93ddb49aebb5d119e0dbbd, type: 2}
+  weaponIcon: {fileID: 21300000, guid: a6941b8bedfeeaa4fb1518b0cbeb3810, type: 3}
+  weaponType: 1
+  atkBuffIndex: 0.34
+  posieDamageIndex: 10

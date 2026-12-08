@@ -2,25 +2,6 @@
 using UnityEngine;
 
 /// <summary>
-/// 防御行動を行うオブジェクトが実装するインターフェース。
-/// </summary>
-public interface IDefend
-{
-    /// <summary>
-    /// 防御時に適用するダメージ軽減倍率を取得する。
-    /// </summary>
-    /// <returns>防御時のダメージ軽減倍率。</returns>
-    float GetDefendScale();
-    /// <summary>
-    /// 防御を開始する。
-    /// </summary>
-    void DoDefend();
-    /// <summary>
-    /// 防御を終了する。
-    /// </summary>
-    void EndDefend();
-}
-/// <summary>
 /// 攻撃を行うオブジェクトが実装するインターフェース。
 /// </summary>
 public interface IAttack
@@ -59,24 +40,17 @@ public abstract class Weapon : MonoBehaviour
     /// 攻撃または防御判定に使用するCollider。
     /// </summary>
     public BoxCollider weaponCollider;
-    /// <summary>
-    /// この武器に設定されているステータス。
-    /// </summary>
-    public WeaponStatus weaponStatus;
+
     /// <summary>
     /// 武器の使用者とステータスを設定し、
     /// 武器に対応するマテリアルを適用する。
     /// </summary>
     /// <param name="master">この武器を使用するActor。</param>
     /// <param name="status">この武器に設定するWeaponStatus。</param>
-    public void WeaponInit(Actor master, WeaponStatus status)
+    public virtual void WeaponInit(Actor master, WeaponStatus status)
     {
         // 武器の使用者を設定する。
         weaponUser = master;
-        // 武器のステータスを設定する。
-        weaponStatus = status;
-        // WeaponStatusに設定されているマテリアルを武器へ適用する。
-        weaponRenderer.material = weaponStatus.weaponMaterial;
     }
     /// <summary>
     /// Colliderを有効にしてから、
@@ -111,7 +85,7 @@ public abstract class Weapon : MonoBehaviour
     /// 派生クラスで武器ごとの攻撃・防御処理を実装する。
     /// </summary>
     /// <param name="other">接触したCollider。</param>
-    public abstract void WeaponReaction(Collider other);
+    public virtual void WeaponReaction(Collider other) { }
     /// <summary>
     /// 武器のTriggerに他のColliderが侵入した際、
     /// 武器固有のリアクション処理を実行する。

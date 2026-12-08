@@ -2,25 +2,6 @@
 using UnityEngine;
 using System.Collections.Generic;
 
-[System.Serializable]
-public struct ColorMaterial
-{
-    /// <summary>
-    /// メインのボディメッシュに使用するマテリアル。
-    /// </summary>
-    public Material bodyMaterial;
-
-    /// <summary>
-    /// この色レベルで、その他のボディパーツに使用するマテリアル。
-    /// </summary>
-    public Material[] otherMaterials;
-
-    /// <summary>
-    /// メインボディを含むマテリアル設定枠の合計数を取得します。
-    /// 配列が設定されていない場合は、メインボディ分の1を返します。
-    /// </summary>
-    public int materialSlotCount => (otherMaterials?.Length ?? 0) + 1;
-}
 /// <summary> 色チャージを変更する方向を表します。 </summary>
 public enum ColorChargeType { Decrease = -1, Increase = 1 }
 /// <summary> 色チャージを減少させることができるオブジェクトを表します。 </summary>
@@ -39,7 +20,7 @@ public interface IColorDamageable
     /// <returns>
     /// 色チャージを減少できた場合は <see langword="true"/>。
     /// </returns>
-    bool TryReduceColor(uint value);
+    bool TryReduceColor(uint value, bool canPassNext);
 
     bool TryIncreaseColor(uint value);
 
@@ -49,23 +30,9 @@ public interface IColorDamageable
 [System.Serializable]
 public class ColorSystem : MonoBehaviour
 {
-    /// <summary> 各色喪失レベルで使用するマテリアル。 </summary>
-    public List<ColorMaterial> m_AllColorLevels;
+
     /// <summary> 現在の色喪失レベル。 </summary>
     public int lostColorLevel { get; private set; } = 0;
-
-    /// <summary>
-    /// 現在の色喪失レベルに対応するマテリアルを取得します。
-    /// 設定が存在しない場合は空の値を返します。
-    /// </summary>
-    public ColorMaterial m_colorLevel
-    {
-        get
-        {
-            if (m_AllColorLevels == null || lostColorLevel<0|| lostColorLevel >= m_AllColorLevels.Count) return default;
-            return m_AllColorLevels[lostColorLevel];
-        }
-    }
 
     /// <summary> 各色喪失レベルにおける色チャージの最大値。 </summary>
     public const int maxColorCharge = 100;
@@ -92,14 +59,8 @@ public class ColorSystem : MonoBehaviour
         nextCharge = nowColorCharge;
         nextLostLevel = lostColorLevel;
 
-        if (m_AllColorLevels == null || m_AllColorLevels.Count == 0)
-        {
-            Debug.LogError(" 色レベルが設定されていません。");
-            return false;
-        }
         int signedChangeValue = checked((int)changeValue) * (int)chargeType;
         int result = nowColorCharge + signedChangeValue;
-        int maximumLostLevel = m_AllColorLevels.Count - 1;
 
         switch (chargeType)
         {
@@ -114,7 +75,7 @@ public class ColorSystem : MonoBehaviour
                 }
 
                 // 不足分を次の色喪失レベルへ繰り越す。
-                while (result < 0 && nextLostLevel < maximumLostLevel)
+                while (result < 0 && nextLostLevel < 3)
                 {
                     nextLostLevel++;
                     result += maxColorCharge;
