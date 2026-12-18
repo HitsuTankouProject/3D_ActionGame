@@ -1,0 +1,2 @@
+Google_Cloud :
+Google CloudのVM上に構築したデータベースとゲームクライアント間の通信を行うための、PHPで実装したAPIを格納しています。
